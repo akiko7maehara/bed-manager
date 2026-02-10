@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0066cc">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ベッド管理">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%230066cc' width='100' height='100'/><text y='70' font-size='70' fill='white' x='15'>🏥</text></svg>">
+  <title>病院ベッド管理システム</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --color-bg: #f8fafb;
+      --color-surface: #ffffff;
+      --color-primary: #0066cc;
+      --color-primary-light: #e6f2ff;
+      --color-success: #00aa55;
+      --color-success-light: #e6f7ee;
+      --color-warning: #ff8800;
+      --color-warning-light: #fff3e6;
+      --color-danger: #dd3333;
+      --color-danger-light: #ffe6e6;
+      --color-text: #1a2332;
+      --color-text-secondary: #64748b;
+      --color-border: #e2e8f0;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04);
+      --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06);
+      --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: linear-gradient(135deg, #f8fafb 0%, #e8f1f5 100%);
+      color: var(--color-text);
+      min-height: 100vh;
+      padding: 12px;
+    }
+
+    #root {
+      max-width: 100%;
+      margin: 0 auto;
+    }
+
+    .pwa-install-banner {
+      background: linear-gradient(135deg, #0066cc 0%, #0052a3 100%);
+      color: white;
+      padding: 12px 16px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: var(--shadow-md);
+    }
+
+    .pwa-install-banner button {
+      background: white;
+      color: #0066cc;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .offline-indicator {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      background: #ff8800;
+      color: white;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      z-index: 1000;
+    }
+
+    .offline-indicator.online {
+      background: #00aa55;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const HospitalBedManager = () => {
+      const [departments, setDepartments] = useState(() => {
+        const saved = localStorage.getItem('bedManagementData');
+        if (saved) {
+          return JSON.parse(saved);
+        }
+        return [
+          {
+            id: 'emergency',
+            name: '救急外来',
+            totalBeds: 4,
+            available: 2,
+            leavingSoon: 1,
+            colors: ['#dc2626', '#b91c1c']
+          },
+          {
+            id: 'outpatient',
+            name: '外来処置室',
+            totalBeds: 8,
+            available: 3,
+            leavingSoon: 2,
+            colors: ['#0891b2', '#0e7490']
+          },
+          {
+            id: 'acute',
+            name: '急性期病棟',
+            totalBeds: 350,
+            available: 45,
+            leavingSoon: 28,
+            colors: ['#7c3aed', '#6d28d9'],
+            hasSplit: true,
+            male: { available: 23, leavingSoon: 14 },
+            female: { available: 22, leavingSoon: 14 }
+          },
+          {
+            id: 'recovery',
+            name: '回復期病棟',
+            totalBeds: 50,
+            available: 8,
+            leavingSoon: 5,
+            colors: ['#059669', '#047857']
+          }
+        ];
+      });
+
+      const [lastUpdated, setLastUpdated] = useState(new Date());
+      const [isOnline, setIsOnline] = useState(navigator.onLine);
+      const [showInstallBanner, setShowInstallBanner] = useState(false);
+      const [deferredPrompt, setDeferredPrompt] = useState(null);
+
+      // データをローカルストレージに保存
+      useEffect(() => {
+        localStorage.setItem('bedManagementData', JSON.stringify(departments));
+      }, [departments]);
+
+      // オンライン/オフライン状態の監視
+      useEffect(() => {
+        const handleOnline = () => setIsOnline(true);
+        const handleOffline = () => setIsOnline(false);
+        
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+        
+        return () => {
+          window.removeEventListener('online', handleOnline);
+          window.removeEventListener('offline', handleOffline);
+        };
+      }, []);
+
+      // PWAインストールプロンプト
+      useEffect(() => {
+        const handleBeforeInstallPrompt = (e) => {
+          e.preventDefault();
+          setDeferredPrompt(e);
+          setShowInstallBanner(true);
+        };
+
+        window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+
+        return () => {
+          window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+        };
+      }, []);
+
+      const handleInstallClick = async () => {
+        if (!deferredPrompt) return;
+        
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        
+        setDeferredPrompt(null);
+        setShowInstallBanner(false);
+      };
+
+      const updateDepartment = (id, field, value) => {
+        setDepartments(prev => prev.map(dept => {
+          if (dept.id === id) {
+            return { ...dept, [field]: parseInt(value) || 0 };
+          }
+          return dept;
+        }));
+        setLastUpdated(new Date());
+      };
+
+      const updateSplitDepartment = (id, gender, field, value) => {
+        setDepartments(prev => prev.map(dept => {
+          if (dept.id === id && dept.hasSplit) {
+            const newDept = { ...dept };
+            newDept[gender] = { ...newDept[gender], [field]: parseInt(value) || 0 };
+            newDept.available = newDept.male.available + newDept.female.available;
+            newDept.leavingSoon = newDept.male.leavingSoon + newDept.female.leavingSoon;
+            return newDept;
+          }
+          return dept;
+        }));
+        setLastUpdated(new Date());
+      };
+
+      const getOccupied = (dept) => {
+        return dept.totalBeds - dept.available - dept.leavingSoon;
+      };
+
+      const getMaleOccupied = (dept) => {
+        if (!dept.hasSplit) return 0;
+        return 175 - dept.male.available - dept.male.leavingSoon;
+      };
+
+      const getFemaleOccupied = (dept) => {
+        if (!dept.hasSplit) return 0;
+        return 175 - dept.female.available - dept.female.leavingSoon;
+      };
+
+      const getStatus = (available, total) => {
+        const ratio = available / total;
+        if (ratio >= 0.2) return { type: 'good', label: '余裕あり' };
+        if (ratio >= 0.1) return { type: 'warning', label: '注意' };
+        return { type: 'critical', label: '逼迫' };
+      };
+
+      const totalAvailable = departments.reduce((sum, dept) => sum + dept.available, 0);
+      const totalLeavingSoon = departments.reduce((sum, dept) => sum + dept.leavingSoon, 0);
+      const totalBeds = departments.reduce((sum, dept) => sum + dept.totalBeds, 0);
+      const totalOccupied = totalBeds - totalAvailable - totalLeavingSoon;
+
+      return (
+        <>
+          {/* オフライン表示 */}
+          <div className={`offline-indicator ${isOnline ? 'online' : ''}`}>
+            {isOnline ? '🟢 オンライン' : '🔴 オフライン'}
+          </div>
+
+          {/* インストールバナー */}
+          {showInstallBanner && (
+            <div className="pwa-install-banner">
+              <div>
+                <div style={{ fontWeight: 700, marginBottom: '4px' }}>📱 アプリをインストール</div>
+                <div style={{ fontSize: '12px', opacity: 0.9 }}>ホーム画面から簡単アクセス</div>
+              </div>
+              <button onClick={handleInstallClick}>インストール</button>
+            </div>
+          )}
+
+          {/* ヘッダー */}
+          <div style={{
+            background: '#ffffff',
+            padding: '16px',
+            borderRadius: '12px',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)',
+            marginBottom: '16px',
+            borderLeft: '4px solid #0066cc'
+          }}>
+            <h1 style={{
+              fontSize: '18px',
+              fontWeight: 700,
+              color: '#1a2332',
+              marginBottom: '4px'
+            }}>🏥 病院ベッド管理システム</h1>
+            <div style={{
+              color: '#64748b',
+              fontSize: '11px',
+              fontFamily: "'IBM Plex Mono', monospace"
+            }}>リアルタイム空床状況モニタリング</div>
+          </div>
+
+          {/* サマリーグリッド */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, 1fr)',
+            gap: '10px',
+            marginBottom: '16px'
+          }}>
+            <SummaryCard title="空きベッド数" value={totalAvailable} color="#00aa55" />
+            <SummaryCard title="3時間以内退院予定" value={totalLeavingSoon} color="#ff8800" />
+            <SummaryCard title="使用中" value={totalOccupied} color="#64748b" />
+            <SummaryCard title="総ベッド数" value={totalBeds} color="#0066cc" />
+          </div>
+
+          {/* 部署一覧 */}
+          <div style={{ display: 'grid', gap: '16px' }}>
+            {departments.map(dept => (
+              <DepartmentCard
+                key={dept.id}
+                dept={dept}
+                occupied={getOccupied(dept)}
+                maleOccupied={getMaleOccupied(dept)}
+                femaleOccupied={getFemaleOccupied(dept)}
+                status={getStatus(dept.available, dept.totalBeds)}
+                onUpdate={updateDepartment}
+                onUpdateSplit={updateSplitDepartment}
+              />
+            ))}
+          </div>
+
+          {/* タイムスタンプ */}
+          <div style={{
+            textAlign: 'center',
+            color: '#64748b',
+            fontSize: '10px',
+            fontFamily: "'IBM Plex Mono', monospace",
+            marginTop: '16px',
+            paddingTop: '12px',
+            borderTop: '1px solid #e2e8f0'
+          }}>
+            最終更新: {lastUpdated.toLocaleString('ja-JP')}
+            <br />
+            {!isOnline && <span style={{ color: '#ff8800' }}>⚠️ オフラインモード（データは端末に保存されています）</span>}
+          </div>
+        </>
+      );
+    };
+
+    const SummaryCard = ({ title, value, color }) => (
+      <div style={{
+        background: '#ffffff',
+        padding: '12px',
+        borderRadius: '10px',
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+        border: '1px solid #e2e8f0'
+      }}>
+        <h3 style={{
+          fontSize: '10px',
+          fontWeight: 500,
+          color: '#64748b',
+          marginBottom: '6px',
+          textTransform: 'uppercase',
+          letterSpacing: '0.3px'
+        }}>{title}</h3>
+        <div style={{
+          fontSize: '24px',
+          fontWeight: 700,
+          fontFamily: "'IBM Plex Mono', monospace",
+          color: color
+        }}>{value}</div>
+      </div>
+    );
+
+    const DepartmentCard = ({ dept, occupied, maleOccupied, femaleOccupied, status, onUpdate, onUpdateSplit }) => {
+      const occupancyRate = ((dept.totalBeds - dept.available) / dept.totalBeds * 100).toFixed(1);
+      
+      return (
+        <div style={{
+          background: '#ffffff',
+          borderRadius: '12px',
+          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)',
+          overflow: 'hidden',
+          border: '1px solid #e2e8f0'
+        }}>
+          {/* ヘッダー */}
+          <div style={{
+            padding: '14px 16px',
+            background: `linear-gradient(135deg, ${dept.colors[0]} 0%, ${dept.colors[1]} 100%)`,
+            color: 'white',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center'
+          }}>
+            <h2 style={{ fontSize: '16px', fontWeight: 700 }}>{dept.name}</h2>
+            <div style={{ fontSize: '13px', fontFamily: "'IBM Plex Mono', monospace", opacity: 0.95 }}>
+              総数: {dept.totalBeds}床
+            </div>
+          </div>
+
+          {/* コンテンツ */}
+          <div style={{ padding: '16px' }}>
+            {/* ベッド統計 */}
+            <div style={{ display: 'grid', gap: '12px', marginBottom: '12px' }}>
+              <StatItem
+                label="空きベッド数"
+                value={dept.available}
+                color="#00aa55"
+                max={dept.totalBeds}
+                onChange={(val) => onUpdate(dept.id, 'available', val)}
+              />
+              <StatItem
+                label="3時間以内退院予定"
+                value={dept.leavingSoon}
+                color="#ff8800"
+                max={dept.totalBeds}
+                onChange={(val) => onUpdate(dept.id, 'leavingSoon', val)}
+              />
+              <StatItem
+                label="使用中（自動計算）"
+                value={occupied}
+                color="#64748b"
+                readOnly
+              />
+            </div>
+
+            {/* プログレスバー */}
+            <div style={{
+              width: '100%',
+              height: '6px',
+              background: '#e2e8f0',
+              borderRadius: '3px',
+              overflow: 'hidden',
+              marginTop: '12px'
+            }}>
+              <div style={{
+                height: '100%',
+                background: 'linear-gradient(90deg, #00aa55 0%, #0066cc 100%)',
+                width: `${occupancyRate}%`,
+                transition: 'width 0.5s cubic-bezier(0.4, 0, 0.2, 1)'
+              }} />
+            </div>
+
+            {/* ステータスバッジ */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 10px',
+              borderRadius: '6px',
+              fontSize: '11px',
+              fontWeight: 600,
+              marginTop: '8px',
+              background: status.type === 'good' ? '#e6f7ee' : status.type === 'warning' ? '#fff3e6' : '#ffe6e6',
+              color: status.type === 'good' ? '#00aa55' : status.type === 'warning' ? '#ff8800' : '#dd3333'
+            }}>
+              <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'currentColor' }} />
+              {status.label} (稼働率 {occupancyRate}%)
+            </div>
+
+            {/* 男女別 */}
+            {dept.hasSplit && (
+              <div style={{
+                display: 'grid',
+                gap: '10px',
+                marginTop: '12px',
+                paddingTop: '12px',
+                borderTop: '1px solid #e2e8f0'
+              }}>
+                <GenderSection
+                  label="👨 男性病棟 (175床)"
+                  data={dept.male}
+                  occupied={maleOccupied}
+                  onUpdate={(field, val) => onUpdateSplit(dept.id, 'male', field, val)}
+                />
+                <GenderSection
+                  label="👩 女性病棟 (175床)"
+                  data={dept.female}
+                  occupied={femaleOccupied}
+                  onUpdate={(field, val) => onUpdateSplit(dept.id, 'female', field, val)}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    };
+
+    const StatItem = ({ label, value, color, max, onChange, readOnly }) => (
+      <div style={{
+        background: '#f8fafb',
+        padding: '12px',
+        borderRadius: '8px'
+      }}>
+        <div style={{
+          fontSize: '11px',
+          color: '#64748b',
+          fontWeight: 500,
+          marginBottom: '8px'
+        }}>{label}</div>
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px'
+        }}>
+          <div style={{
+            fontSize: '28px',
+            fontWeight: 700,
+            fontFamily: "'IBM Plex Mono', monospace",
+            color: color,
+            minWidth: '60px'
+          }}>{value}</div>
+          {!readOnly && (
+            <input
+              type="number"
+              min="0"
+              max={max}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              style={{
+                flex: 1,
+                padding: '10px 12px',
+                border: '2px solid #e2e8f0',
+                borderRadius: '8px',
+                fontSize: '16px',
+                fontFamily: "'IBM Plex Mono', monospace",
+                fontWeight: 500,
+                background: '#ffffff'
+              }}
+            />
+          )}
+        </div>
+      </div>
+    );
+
+    const GenderSection = ({ label, data, occupied, onUpdate }) => (
+      <div style={{
+        padding: '12px',
+        background: '#f8fafb',
+        borderRadius: '8px'
+      }}>
+        <div style={{
+          fontSize: '11px',
+          color: '#64748b',
+          marginBottom: '8px',
+          fontWeight: 600
+        }}>{label}</div>
+        <div style={{ display: 'grid', gap: '6px' }}>
+          <GenderStat label="空き:" value={data.available} onChange={(val) => onUpdate('available', val)} />
+          <GenderStat label="退院予定:" value={data.leavingSoon} onChange={(val) => onUpdate('leavingSoon', val)} />
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '12px'
+          }}>
+            <span style={{ minWidth: '70px', color: '#64748b' }}>使用中:</span>
+            <strong style={{ fontFamily: "'IBM Plex Mono', monospace", color: '#1a2332' }}>{occupied}</strong>
+          </div>
+        </div>
+      </div>
+    );
+
+    const GenderStat = ({ label, value, onChange }) => (
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        fontSize: '12px'
+      }}>
+        <span style={{ minWidth: '70px', color: '#64748b' }}>{label}</span>
+        <input
+          type="number"
+          min="0"
+          max="175"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          style={{
+            padding: '6px 10px',
+            fontSize: '14px',
+            width: '70px',
+            border: '2px solid #e2e8f0',
+            borderRadius: '8px',
+            fontFamily: "'IBM Plex Mono', monospace",
+            fontWeight: 500,
+            background: '#ffffff'
+          }}
+        />
+      </div>
+    );
+
+    ReactDOM.render(<HospitalBedManager />, document.getElementById('root'));
+  </script>
+
+  <script>
+    // Service Workerの登録
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('service-worker.js')
+          .then(registration => console.log('ServiceWorker registered'))
+          .catch(err => console.log('ServiceWorker registration failed'));
+      });
+    }
+  </script>
+</body>
+</html>
